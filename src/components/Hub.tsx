@@ -14,7 +14,7 @@ import { CHOOSE_COPY, COPY, STAT_LABELS } from '@/lib/copy';
 import { getDetail } from '@/lib/detail';
 import { COMPANY, COMPANY_LABELS } from '@/lib/company';
 import { LANGS, flagUrl, fromBrowserLang, hubPath, langInfo, type Lang } from '@/lib/langs';
-import { SERVICES, buildServiceHref, type Service } from '@/lib/services';
+import { localizedServices, buildServiceHref, type Service } from '@/lib/services';
 import { getVisitorId } from '@/lib/visitor';
 
 export default function Hub({ lang }: { lang: Lang }) {
@@ -49,6 +49,7 @@ export default function Hub({ lang }: { lang: Lang }) {
 
   const incoming = new URLSearchParams(search);
   const hrefOf = (s: Service) => buildServiceHref(s, lang, incoming, visitorId);
+  const SERVICES = localizedServices(lang);
   const serviceOf = (id: Service['id']) => SERVICES.find((s) => s.id === id)!;
   const langHref = (code: Lang) => `${hubPath(code)}${search}`;
   const rememberLang = (code: Lang) => {

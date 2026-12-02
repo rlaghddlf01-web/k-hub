@@ -62,6 +62,15 @@ export const SERVICES: Service[] = [
   },
 ];
 
+// (2026-12-02) 외국어 화면에는 한글 서비스 이름 대신 영문 이름을 쓴다 (케이마켓 /vi 화면과 같은 KTRS Market)
+const INTL_NAME: Partial<Record<ServiceId, string>> = { market: 'KTRS Market' };
+
+/** 화면 언어에 맞춘 서비스 목록 (한국어는 그대로) */
+export function localizedServices(lang: Lang): Service[] {
+  if (lang === DEFAULT_LANG) return SERVICES;
+  return SERVICES.map((s) => (INTL_NAME[s.id] ? { ...s, name: INTL_NAME[s.id]! } : s));
+}
+
 /** 허브로 들어올 때 붙어 있던 광고 정보. 서비스로 넘길 때 그대로 이어붙인다 */
 const PASS_THROUGH = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'fbclid', 'ttclid'];
 
