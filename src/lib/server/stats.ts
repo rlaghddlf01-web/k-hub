@@ -162,6 +162,7 @@ export async function loadHubStats(period: Period): Promise<HubStats> {
       .from('kmarket_traffic_logs')
       .select(SETS[setIdx])
       .or(hostFilter)
+      .not('channel_key', 'in', '(journey,signup)')
       .gte('created_at', startIso)
       .order('created_at', { ascending: false })
       .range(from, from + PAGE - 1);
@@ -196,6 +197,8 @@ export async function loadHubStats(period: Period): Promise<HubStats> {
   const exitVisitors = new Set<string>();
 
   for (const r of rows) {
+    // 페이지 동선(journey)·가입(signup) 줄은 방문·서비스 이동 수에 넣지 않는다
+    if (r.channel_key === 'journey' || r.channel_key === 'signup') continue;
     if (r.event === 'exit') {
       stats.exits.total++;
       if (r.visitor_id) exitVisitors.add(r.visitor_id);

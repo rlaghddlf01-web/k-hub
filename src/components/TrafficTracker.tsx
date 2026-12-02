@@ -97,7 +97,93 @@ function readChannel(): Channel {
   return DIRECT;
 }
 
+// 페이지별 동선 — 화면(주소)마다 '보이는 동안 머문 초·가장 깊이 내린 %·마지막으로 누른 버튼'을 재서,
+// 다른 화면으로 넘어갈 때(exit=false) 또는 탭을 닫거나 내릴 때(exit=true) 한 번 /api/traffic 으로 보낸다 (event:'journey')
+// 입력칸에 적은 내용은 절대 보내지 않는다 — 버튼·링크 글자(40자) 또는 aria-label, 없으면 태그 이름만
+function clickLabel(el: Element | null): string {
+  const t = (el?.closest?.('button, a, [role=button], summary, label') as HTMLElement | null) || (el as HTMLElement | null);
+  if (!t || !t.tagName) return '';
+  const tag = t.tagName.toLowerCase();
+  const aria = t.getAttribute('aria-label')?.trim() || '';
+  if (['input', 'textarea', 'select'].includes(tag) || t.isContentEditable) return (aria || tag).slice(0, 40);
+  const text = (t.innerText || t.textContent || '').replace(/\s+/g, ' ').trim();
+  return (text || aria || tag).slice(0, 40);
+}
+
+let journeyStarted = false;
+function startJourney() {
+  try {
+    if (journeyStarted || navigator.webdriver || window.self !== window.top) return;
+    const h = window.location.hostname;
+    if (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.localhost')) return;
+  } catch {
+    return;
+  }
+  journeyStarted = true;
+  const visible = () => document.visibilityState === 'visible';
+  const lastExit: Record<string, number> = {};
+  let step = 0, path = '', sec = 0, scroll = 0, click = '', tick: number | null = null, sent = false, startedAt = 0;
+  const accrue = () => {
+    if (tick != null) sec += (Date.now() - tick) / 1000;
+    tick = visible() ? Date.now() : null;
+  };
+  const measure = () => {
+    const d = document.documentElement;
+    const max = Math.max(d.scrollHeight, document.body?.scrollHeight || 0) - window.innerHeight;
+    const p = max <= 0 ? 100 : Math.round((window.scrollY / max) * 100);
+    scroll = Math.max(scroll, Math.min(100, Math.max(0, p)));
+  };
+  const start = () => {
+    step += 1; path = window.location.pathname; sec = 0; scroll = 0; click = ''; sent = false;
+    startedAt = Date.now(); tick = visible() ? Date.now() : null;
+    measure();
+  };
+  const send = (exit: boolean) => {
+    if (sent || /^(\/[a-z-]+)?\/admin(\/|$)/i.test(path)) return; // 관리자 화면(/admin, /ko/admin)은 빼고
+    accrue();
+    if (exit) {
+      if (Date.now() - (lastExit[path] || 0) < 30000) return;
+      lastExit[path] = Date.now();
+    }
+    sent = true;
+    const data = JSON.stringify({ event: 'journey', visitorId: getVisitorId(), path, sec: Math.round(sec), scroll, click, step, exit });
+    try {
+      const ok = navigator.sendBeacon?.('/api/traffic', new Blob([data], { type: 'application/json' }));
+      if (!ok) fetch('/api/traffic', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: data, keepalive: true }).catch(() => {});
+    } catch {
+      // 기록 실패는 화면에 영향 없음
+    }
+  };
+  const changed = () => {
+    if (window.location.pathname !== path) { send(false); start(); }
+  };
+  for (const m of ['pushState', 'replaceState'] as const) {
+    const orig = history[m];
+    history[m] = function (this: History, ...a: Parameters<History['pushState']>) {
+      const r = orig.apply(this, a);
+      // 들어오자마자 주소만 정리하는 replaceState(언어 맞추기 등)는 같은 화면으로 본다
+      if (m === 'replaceState' && Date.now() - startedAt < 1500) path = window.location.pathname;
+      else changed();
+      return r;
+    };
+  }
+  window.addEventListener('popstate', changed);
+  window.addEventListener('scroll', measure, { passive: true });
+  window.addEventListener('click', (e) => { click = clickLabel(e.target as Element | null); }, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!visible()) send(true);
+    else if (sent) { sent = false; sec = 0; click = ''; tick = Date.now(); } // 다시 돌아오면 같은 화면을 이어서 잰다
+    else accrue();
+  });
+  window.addEventListener('pagehide', () => send(true));
+  start();
+}
+
 export default function TrafficTracker() {
+  useEffect(() => {
+    startJourney();
+  }, []);
+
   // 서비스(마켓·세금환급·텔레콤)로 나가는 링크 클릭 기록: 어느 유입 채널에서 어느 서비스로 넘어갔는지 본다
   useEffect(() => {
     const onClick = (e: MouseEvent) => {

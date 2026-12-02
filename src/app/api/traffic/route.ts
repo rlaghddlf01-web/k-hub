@@ -5,6 +5,7 @@ import { clientIp, rateLimit } from '@/lib/server/security';
 // 방문 기록: K-Market · Korea Tax Refund Service · K-Telecom 과 같은 Supabase 의 kmarket_traffic_logs 테이블에 적재한다.
 // 대시보드(K-Market 관리자)에서 source_url 의 도메인으로 사이트를 구분해 보여준다.
 
+const SITE = 'https://ktrs-life.vercel.app';
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
 export async function POST(req: Request) {
@@ -14,6 +15,32 @@ export async function POST(req: Request) {
   }
 
   const body = await req.json().catch(() => null);
+
+  // 페이지별 동선 (어디서 몇 초 머물고 나갔나) — 방문 수에는 안 들어가는 별도 줄 (channel_key='journey', event='page'|'exit')
+  // target = "초|스크롤%|몇 번째 화면|마지막 누른 버튼"  (개인 정보 없음)
+  if (body && typeof body === 'object' && body.event === 'journey') {
+    if (!isSupabaseConfigured()) return NextResponse.json({ success: false });
+    const num = (v: unknown, lo: number, hi: number) => Math.min(Math.max(Math.round(Number(v) || 0), lo), hi);
+    const click = String(body.click ?? '').replace(/[|\r\n]/g, ' ').trim().slice(0, 40);
+    const path = typeof body.path === 'string' && body.path.startsWith('/') ? body.path.split(/[?#]/)[0] : '/';
+    try {
+      const { error } = await getSupabaseAdmin().from('kmarket_traffic_logs').insert([{
+        channel_key: 'journey',
+        channel_name: '페이지 체류',
+        event: body.exit ? 'exit' : 'page',
+        target: `${num(body.sec, 0, 7200)}|${num(body.scroll, 0, 100)}|${num(body.step, 1, 200)}|${click}`.slice(0, 200),
+        visitor_id: str(body.visitorId, 100),
+        source_url: (SITE + path).slice(0, 200),
+        created_at: new Date().toISOString(),
+      }]);
+      if (error) console.warn('journey log failed:', error.message);
+      return NextResponse.json({ success: !error });
+    } catch (err) {
+      console.warn('journey log exception:', err);
+      return NextResponse.json({ success: false });
+    }
+  }
+
   if (!body || typeof body !== 'object' || typeof body.channelKey !== 'string') {
     return NextResponse.json({ success: false, error: 'Invalid payload' }, { status: 400 });
   }
