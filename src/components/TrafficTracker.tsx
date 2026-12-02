@@ -176,6 +176,25 @@ function startJourney() {
     else accrue();
   });
   window.addEventListener('pagehide', () => send(true));
+  // 중간 기록 (2026-12-02): 앱 안 브라우저(유튜브·페이스북)는 닫힐 때 나가는 신호를 거의 안 보낸다 →
+  // 보고 있는 동안 5·15·30·60·120·240초에 지금까지를 보낸다 (대시보드는 같은 사람·같은 페이지 중 가장 긴 줄만 센다)
+  const beats = [5, 15, 30, 60, 120, 240];
+  let beatKey = '';
+  let beatIdx = 0;
+  window.setInterval(() => {
+    if (!visible() || sent || /^(\/[a-z-]+)?\/admin(\/|$)/i.test(path)) return;
+    if (beatKey !== `${step}:${path}`) { beatKey = `${step}:${path}`; beatIdx = 0; }
+    accrue();
+    if (beatIdx >= beats.length || sec < beats[beatIdx]) return;
+    beatIdx += 1;
+    const data = JSON.stringify({ event: 'journey', visitorId: getVisitorId(), path, sec: Math.round(sec), scroll, click, step, exit: false });
+    try {
+      const ok = navigator.sendBeacon?.('/api/traffic', new Blob([data], { type: 'application/json' }));
+      if (!ok) fetch('/api/traffic', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: data, keepalive: true }).catch(() => {});
+    } catch {
+      // 기록 실패는 화면에 영향 없음
+    }
+  }, 1000);
   start();
 }
 
